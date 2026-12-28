@@ -3,9 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>家族脈絡系統 - Excel 匯出版</title>
-    <!-- 引入 Excel 處理函式庫 -->
-    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <title>家族脈絡系統</title>
     <style>
         :root {
             --male-bg: #e3f2fd; --male-border: #2196f3;
@@ -132,7 +130,6 @@
         <button class="control-btn" style="background:#2196f3; display:none;" onclick="resetFilter()" id="reset-btn">全圖</button>
         <button class="control-btn" style="background:#8e44ad;" title="匯入JSON" onclick="document.getElementById('file-input').click()">📥</button>
         <button class="control-btn" style="background:#e67e22;" title="匯出JSON" onclick="exportData()">📤</button>
-        <button class="control-btn" style="background:#27ae60;" title="匯出Excel" onclick="exportToExcel()">📊</button>
         <button class="control-btn" style="background:#f44336;" title="縮小" onclick="changeZoom(-0.1)">➖</button>
         <button class="control-btn" style="background:#2196f3;" title="放大" onclick="changeZoom(0.1)">➕</button>
         <button class="control-btn" style="background:#4caf50;" title="儲存" onclick="manualSave()">💾</button>
@@ -207,51 +204,6 @@
                 } else { card.classList.remove('search-hit'); }
             });
             if (firstMatch) firstMatch.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
-        }
-
-        // --- Excel 匯出功能邏輯 ---
-        function exportToExcel() {
-            const match = familyData.name.match(/(\d+)世/);
-            const startGen = match ? parseInt(match[1]) : 1;
-            
-            let maxGen = 1;
-            function checkMaxGen(n, g) { if(g > maxGen) maxGen = g; (n.children||[]).forEach(c => checkMaxGen(c, g+1)); }
-            checkMaxGen(familyData, startGen);
-
-            let ws_data = [];
-            let header1 = [];
-            let header2 = [];
-            for(let i = startGen; i <= maxGen; i++) {
-                header1.push(`${i}世`, "", "");
-                header2.push("姓名", "性別", "配偶");
-            }
-            ws_data.push(header1);
-            ws_data.push(header2);
-
-            function fillData(node, gen, rowIdx) {
-                let colStart = (gen - startGen) * 3;
-                if (!ws_data[rowIdx]) ws_data[rowIdx] = new Array((maxGen - startGen + 1) * 3).fill("");
-                
-                ws_data[rowIdx][colStart] = node.name + (node.isDead ? "(歿)" : "");
-                ws_data[rowIdx][colStart + 1] = node.gender === 'male' ? '男' : '女';
-                ws_data[rowIdx][colStart + 2] = (node.spouses || []).map(s => s.name).join(', ');
-
-                let currentRow = rowIdx;
-                (node.children || []).forEach((child, index) => {
-                    if (index > 0) {
-                        currentRow++;
-                        while(ws_data[currentRow] && ws_data[currentRow][colStart] !== "") { currentRow++; }
-                    }
-                    fillData(child, gen + 1, currentRow);
-                });
-            }
-
-            fillData(familyData, startGen, 2);
-
-            const wb = XLSX.utils.book_new();
-            const ws = XLSX.utils.aoa_to_sheet(ws_data);
-            XLSX.utils.book_append_sheet(wb, ws, "家族族譜");
-            XLSX.writeFile(wb, `家族族譜_${new Date().toLocaleDateString()}.xlsx`);
         }
 
         function exportData() {
