@@ -121,7 +121,6 @@
             padding: 0 0 0 24px;
         }
 
-        /* 父節點往右延伸到子節點群的橫線 */
         .h-tree ul::before {
             content: '';
             position: absolute;
@@ -146,7 +145,6 @@
         .h-tree > ul > li::before,
         .h-tree > ul > li::after { display: none !important; }
 
-        /* 子節點左側樹枝連接線 */
         .h-tree li::before {
             content: '';
             position: absolute;
@@ -341,6 +339,26 @@
         #modal #i-photo-preview { width: 120px !important; height: 120px !important; font-size: 50px; }
         #modal .spouse-box .photo-box { width: 120px !important; height: 120px !important; font-size: 50px; }
 
+        .photo-actions {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: flex-start;
+        }
+
+        .btn-del-photo {
+            padding: 5px 10px;
+            font-size: 12px;
+            color: #d32f2f;
+            background: #ffebee;
+            border: 1px solid #ef9a9a;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+        }
+        .btn-del-photo:hover { background: #ffcdd2; }
+
         .inline-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
         .input-group { margin-bottom: 10px; }
         .input-group label { display: block; font-size: 12px; color: #666; margin-bottom: 3px; }
@@ -401,8 +419,11 @@
             <label>人物照片：</label>
             <div style="display:flex; align-items:center; gap:12px;">
                 <div class="photo-box" id="i-photo-preview">👤</div>
-                <input type="file" accept="image/*" onchange="previewImage(this, 'i-photo-preview')" style="font-size:12px;">
-                <input type="hidden" id="i-photo-base64">
+                <div class="photo-actions">
+                    <input type="file" accept="image/*" onchange="previewImage(this, 'i-photo-preview')" style="font-size:12px; max-width:100%;">
+                    <button type="button" class="btn-del-photo" onclick="removePhoto('i-photo-preview', 'i-photo-base64')">🗑️ 刪除照片</button>
+                    <input type="hidden" id="i-photo-base64">
+                </div>
             </div>
         </div>
         <div class="inline-row">
@@ -587,6 +608,14 @@
             document.querySelectorAll('.not-direct-line').forEach(el => el.classList.remove('not-direct-line'));
         }
 
+        // --- 刪除照片 ---
+        function removePhoto(previewId, hiddenInputId) {
+            const hiddenInput = document.getElementById(hiddenInputId);
+            const previewEl = document.getElementById(previewId);
+            if (hiddenInput) hiddenInput.value = "";
+            if (previewEl) previewEl.innerHTML = '👤';
+        }
+
         // --- 頭像裁切與縮放邏輯 ---
         const CROP_SIZE = 240;
         let cropImg = null, cropBaseScale = 1, cropZoom = 1, cropOffsetX = 0, cropOffsetY = 0;
@@ -705,7 +734,7 @@
         function addSpouseInput(s) {
             const uniqueId = 'sp-' + Date.now() + Math.random().toString(36).substr(2, 5);
             const div = document.createElement('div'); div.className = "spouse-box";
-            div.innerHTML = `<button onclick="this.parentElement.remove()" style="float:right; color:red; border:none; background:none; cursor:pointer; font-weight:bold;">✕ 移除</button><h4>配偶資訊</h4><div style="display:flex; gap:12px; align-items:center; margin-bottom:10px;"><div class="photo-box" id="prev-${uniqueId}">${s.photo ? `<img src="${s.photo}">` : '👤'}</div><div style="flex:1;"><input type="file" style="font-size:11px;" onchange="previewImage(this, 'prev-${uniqueId}')" data-target="data-${uniqueId}"><input type="hidden" class="sp-p" id="data-${uniqueId}" value="${s.photo||''}"></div></div><div class="inline-row"><div style="flex:1;"><label>配偶姓名</label><input type="text" class="sp-n" value="${s.name||''}"></div><div style="flex:1;"><label>英文名</label><input type="text" class="sp-en" value="${s.ename||''}"></div></div><div class="inline-row"><div style="flex:1;"><label>性別</label><select class="sp-g"><option value="female" ${s.gender==='female'?'selected':''}>女</option><option value="male" ${s.gender==='male'?'selected':''}>男</option></select></div><div style="flex:1; padding-top:15px;"><label style="margin-right:12px;"><input type="checkbox" class="sp-d" ${s.isDead?'checked':''}> 歿</label><label><input type="checkbox" class="sp-div" ${s.isDivorced?'checked':''}> 離婚</label></div></div><div class="grid-2"><div class="input-group"><label>生日</label><input type="date" class="sp-b" value="${s.birthday||''}"></div><div class="input-group"><label>電話</label><input type="text" class="sp-ph" value="${s.phone||''}"></div></div><div class="input-group"><label>備註</label><textarea class="sp-me" rows="1">${s.memo||''}</textarea></div>`;
+            div.innerHTML = `<button onclick="this.parentElement.remove()" style="float:right; color:red; border:none; background:none; cursor:pointer; font-weight:bold;">✕ 移除</button><h4>配偶資訊</h4><div style="display:flex; gap:12px; align-items:center; margin-bottom:10px;"><div class="photo-box" id="prev-${uniqueId}">${s.photo ? `<img src="${s.photo}">` : '👤'}</div><div class="photo-actions"><input type="file" style="font-size:11px; max-width:100%;" onchange="previewImage(this, 'prev-${uniqueId}')" data-target="data-${uniqueId}"><button type="button" class="btn-del-photo" onclick="removePhoto('prev-${uniqueId}', 'data-${uniqueId}')">🗑️ 刪除照片</button><input type="hidden" class="sp-p" id="data-${uniqueId}" value="${s.photo||''}"></div></div><div class="inline-row"><div style="flex:1;"><label>配偶姓名</label><input type="text" class="sp-n" value="${s.name||''}"></div><div style="flex:1;"><label>英文名</label><input type="text" class="sp-en" value="${s.ename||''}"></div></div><div class="inline-row"><div style="flex:1;"><label>性別</label><select class="sp-g"><option value="female" ${s.gender==='female'?'selected':''}>女</option><option value="male" ${s.gender==='male'?'selected':''}>男</option></select></div><div style="flex:1; padding-top:15px;"><label style="margin-right:12px;"><input type="checkbox" class="sp-d" ${s.isDead?'checked':''}> 歿</label><label><input type="checkbox" class="sp-div" ${s.isDivorced?'checked':''}> 離婚</label></div></div><div class="grid-2"><div class="input-group"><label>生日</label><input type="date" class="sp-b" value="${s.birthday||''}"></div><div class="input-group"><label>電話</label><input type="text" class="sp-ph" value="${s.phone||''}"></div></div><div class="input-group"><label>備註</label><textarea class="sp-me" rows="1">${s.memo||''}</textarea></div>`;
             document.getElementById('spouse-area').appendChild(div);
         }
 
