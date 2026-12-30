@@ -210,6 +210,29 @@
             transition: all 0.25s ease;
         }
 
+        /* --- 拖曳樣式 (滑鼠 & 手機長按共用) --- */
+        .member-card[draggable="true"] {
+            cursor: grab;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+        .member-card[draggable="true"]:active { cursor: grabbing; }
+        .member-card.dragging { opacity: 0.45; }
+        .member-card.drag-over {
+            outline: 3px dashed #2196f3;
+            outline-offset: 2px;
+            box-shadow: 0 0 12px rgba(33, 150, 243, 0.45);
+        }
+        .touch-drag-ghost {
+            position: fixed;
+            pointer-events: none;
+            z-index: 5000;
+            opacity: 0.88;
+            transform: translate(-50%, -50%) scale(0.95);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.3) !important;
+        }
+
         .male { background-color: var(--male-bg); border-color: var(--male-border); }
         .female { background-color: var(--female-bg); border-color: var(--female-border); }
         .deceased .name-row::after { content: " (歿)"; font-size: 11px; color: #d32f2f; }
@@ -549,6 +572,7 @@
             const match = familyData.name.match(/(\d+)世/);
             const startGen = match ? parseInt(match[1]) : 1;
             document.getElementById('tree-container').innerHTML = `<ul>${genHtml(familyData, startGen)}</ul>`;
+            initDragEvents();
         }
 
         function genHtml(m, gen) {
@@ -573,7 +597,7 @@
 
             return `<li id="li-${m.id}" data-node-id="${m.id}">
                 <div class="node-wrapper">
-                    <div class="member-card ${m.gender} ${deadClass}" data-id="${m.id}">
+                    <div class="member-card ${m.gender} ${deadClass}" draggable="true" data-id="${m.id}">
                         <div class="gen-label">${gen}世</div>
                         ${photoPart}
                         <div class="card-info">
@@ -591,6 +615,173 @@
                 </div>
                 ${hasChildren ? `<ul>${m.children.map(c => genHtml(c, gen + 1)).join('')}</ul>` : ''}
             </li>`;
+        }
+
+        // --- 拖曳排序與移動層級邏輯 (滑鼠拖曳 + 手機長按拖曳) ---
+        let draggedCardId = null;
+        let touchTimer = null;
+        let touchDragging = false;
+        let touchSourceId = null;
+        let touchStartX = 0, touchStartY = 0;
+        let touchLastX = 0, touchLastY = 0;
+        let touchGhost = null;
+        let touchTargetCard = null;
+
+        function clearDragStyles() {
+            document.querySelectorAll('.member-card.dragging, .member-card.drag-over').forEach(el => {
+                el.classList.remove('dragging', 'drag-over');
+            });
+        }
+
+        function removeTouchGhost() {
+            if (touchGhost) { touchGhost.remove(); touchGhost = null; }
+        }
+
+        function resetTouchDrag() {
+            clearTimeout(touchTimer);
+            touchTimer = null;
+            touchDragging = false;
+            touchSourceId = null;
+            touchTargetCard = null;
+            removeTouchGhost();
+            clearDragStyles();
+        }
+
+        function moveMemberNode(sId, tId) {
+            if (!sId || !tId || sId === tId || sId === 'r1' || sId === familyData.id) return;
+            const sNode = find(familyData, sId);
+            if (!sNode) return;
+            // 防止將長輩拖曳到自己的子孫底下導致整支遺失
+            if (find(sNode, tId)) {
+                alert("無法將長輩移動到自己的子孫底下！");
+                return;
+            }
+            const sParent = findParent(familyData, sId);
+            const tParent = findParent(familyData, tId);
+            if (sParent && tParent && sParent.id === tParent.id) {
+                const children = sParent.children;
+                const sIdx = children.findIndex(c => c.id === sId);
+                const tIdx = children.findIndex(c => c.id === tId);
+                if (sIdx !== -1 && tIdx !== -1) {
+                    const [movedItem] = children.splice(sIdx, 1);
+                    children.splice(tIdx, 0, movedItem);
+                }
+            } else {
+                const mov = findAndRemove(familyData, sId);
+                const tar = find(familyData, tId);
+                if (mov && tar) {
+                    if (!tar.children) tar.children = [];
+                    tar.children.push(mov);
+                }
+            }
+            save();
+        }
+
+        function initDragEvents() {
+            resetTouchDrag();
+            document.querySelectorAll('.member-card[draggable="true"]').forEach(card => {
+                // 滑鼠拖曳 (參考橫式程式)
+                card.ondragstart = (e) => {
+                    draggedCardId = card.dataset.id;
+                    if (draggedCardId === 'r1' || draggedCardId === familyData.id) {
+                        e.preventDefault();
+                        draggedCardId = null;
+                        return;
+                    }
+                    e.dataTransfer.setData("text", draggedCardId);
+                    e.dataTransfer.effectAllowed = "move";
+                    card.classList.add('dragging');
+                };
+                card.ondragover = (e) => {
+                    e.preventDefault();
+                    if (draggedCardId && draggedCardId !== card.dataset.id) {
+                        card.classList.add('drag-over');
+                    }
+                };
+                card.ondragleave = (e) => {
+                    if (!card.contains(e.relatedTarget)) card.classList.remove('drag-over');
+                };
+                card.ondragend = () => {
+                    draggedCardId = null;
+                    clearDragStyles();
+                };
+                card.ondrop = (e) => {
+                    e.preventDefault();
+                    const sId = e.dataTransfer.getData("text") || draggedCardId;
+                    const tId = card.dataset.id;
+                    draggedCardId = null;
+                    clearDragStyles();
+                    moveMemberNode(sId, tId);
+                };
+
+                // 手機觸控長按拖曳 (不干擾一般手指捲動畫面)
+                card.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) { resetTouchDrag(); return; }
+                    if (e.target.closest('.btn-sm, .toggle-btn')) return;
+                    const sId = card.dataset.id;
+                    if (sId === 'r1' || sId === familyData.id) return;
+                    const t = e.touches[0];
+                    touchStartX = touchLastX = t.clientX;
+                    touchStartY = touchLastY = t.clientY;
+                    clearTimeout(touchTimer);
+                    touchTimer = setTimeout(() => {
+                        touchDragging = true;
+                        touchSourceId = sId;
+                        card.classList.add('dragging');
+                        if (navigator.vibrate) navigator.vibrate(25);
+                        removeTouchGhost();
+                        touchGhost = card.cloneNode(true);
+                        touchGhost.classList.remove('dragging', 'search-hit', 'drag-over');
+                        touchGhost.classList.add('touch-drag-ghost');
+                        touchGhost.style.left = `${touchLastX}px`;
+                        touchGhost.style.top = `${touchLastY}px`;
+                        document.body.appendChild(touchGhost);
+                    }, 380);
+                }, { passive: true });
+
+                card.addEventListener('touchmove', (e) => {
+                    if (e.touches.length !== 1) { resetTouchDrag(); return; }
+                    const t = e.touches[0];
+                    touchLastX = t.clientX;
+                    touchLastY = t.clientY;
+                    if (!touchDragging) {
+                        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
+                            clearTimeout(touchTimer);
+                            touchTimer = null;
+                        }
+                        return;
+                    }
+                    e.preventDefault();
+                    if (touchGhost) {
+                        touchGhost.style.left = `${t.clientX}px`;
+                        touchGhost.style.top = `${t.clientY}px`;
+                    }
+                    const el = document.elementFromPoint(t.clientX, t.clientY);
+                    const overCard = el ? el.closest('.member-card[draggable="true"]') : null;
+                    if (touchTargetCard && touchTargetCard !== overCard) {
+                        touchTargetCard.classList.remove('drag-over');
+                    }
+                    if (overCard && overCard.dataset.id !== touchSourceId) {
+                        overCard.classList.add('drag-over');
+                        touchTargetCard = overCard;
+                    } else {
+                        touchTargetCard = null;
+                    }
+                }, { passive: false });
+
+                card.addEventListener('touchend', () => {
+                    clearTimeout(touchTimer);
+                    touchTimer = null;
+                    if (touchDragging) {
+                        const sId = touchSourceId;
+                        const tId = touchTargetCard ? touchTargetCard.dataset.id : null;
+                        resetTouchDrag();
+                        if (sId && tId) moveMemberNode(sId, tId);
+                    }
+                });
+
+                card.addEventListener('touchcancel', resetTouchDrag);
+            });
         }
 
         function toggleDirectMode(id) {
